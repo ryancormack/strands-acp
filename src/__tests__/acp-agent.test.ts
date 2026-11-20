@@ -11,7 +11,7 @@ import { connectClient, type Client, type ClientConnection } from './support/cli
 import { createAgentApp, type AcpBridgeConfig } from '../acp-agent.js'
 import { STRANDS_SESSION_ID_PATTERN, type SessionStore } from '../session-store.js'
 import { SessionRegistry } from '../session-registry.js'
-import { TextBlock, ImageBlock, type Agent } from '@strands-agents/sdk'
+import { TextBlock, ImageBlock, InjectedBlock, Message, type Agent } from '@strands-agents/sdk'
 import packageJson from '../../package.json' with { type: 'json' }
 
 // ---------------------------------------------------------------------------
@@ -1449,6 +1449,35 @@ describe('AcpAgent', () => {
     expect((toolCall!.update as any).kind).toBe('read')
     expect((toolCall!.update as any).name).toBe('file_read')
     expect((toolCall!.update as any).status).toBe('completed')
+  })
+
+  it('loadSession does not replay injected context as a user message', async () => {
+    const agent = {
+      messages: [
+        new Message({
+          role: 'user',
+          content: [new TextBlock('Refactor the tokenizer.'), new InjectedBlock({ text: 'cwd: /repo', source: 'env' })],
+        }),
+        new Message({ role: 'assistant', content: [new TextBlock('Done.')] }),
+      ],
+      stream: async function* () {
+        return { stopReason: 'endTurn' } as any
+      },
+      cancel: vi.fn(),
+    } as unknown as Agent
+
+    const { clientConn, client } = createConnectionPair(() => agent)
+
+    await clientConn.initialize({
+      protocolVersion: PROTOCOL_VERSION,
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
+    })
+    await clientConn.loadSession({ sessionId: 'restored', cwd: '/p', mcpServers: [] })
+
+    expect(client.updates.map((u) => u.update)).toEqual([
+      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Refactor the tokenizer.' } },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } },
+    ])
   })
 
   it('cancel releases the agent stream so its cleanup runs', async () => {
