@@ -25,7 +25,7 @@ import {
 } from './session-store.js'
 
 // Resolves to the package root from both src/ and dist/.
-const { version: PACKAGE_VERSION } = createRequire(import.meta.url)('../package.json') as { version: string }
+export const { version: PACKAGE_VERSION } = createRequire(import.meta.url)('../package.json') as { version: string }
 
 /** An authenticated caller. `id` is what sessions are owned by; other fields are claims. */
 export interface Principal {
@@ -99,7 +99,7 @@ export interface AcpBridgeConfig {
  * something Strands rejects (an uppercase UUID, a prefix with a colon) fails
  * here instead of deep inside a caller's `SessionManager`.
  */
-function generateSessionId(): string {
+export function generateSessionId(): string {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')

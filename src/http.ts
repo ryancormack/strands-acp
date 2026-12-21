@@ -1,12 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Agent } from '@strands-agents/sdk'
-import type { AgentApp } from '@agentclientprotocol/sdk'
 import { AcpServer, type ConnectionLimits } from '@agentclientprotocol/sdk/experimental/server'
 import {
   createNodeHttpHandler,
   type NodeHttpHandlerOptions,
 } from '@agentclientprotocol/sdk/experimental/node'
-import { createAgentApp, type AcpBridgeConfig, type Principal } from './acp-agent.js'
+import type { AcpBridgeConfig, Principal } from './acp-agent.js'
+import { createProtocolRouter } from './acp-agent-v2.js'
 import { SessionRegistry } from './session-registry.js'
 
 export type { Principal } from './acp-agent.js'
@@ -45,7 +45,7 @@ class PrincipalRouter extends AcpServer {
   constructor(
     private readonly authenticate: HttpHandlerOptions['authenticate'],
     private readonly limits: ConnectionLimits,
-    private readonly appFor: (principal: Principal) => AgentApp,
+    private readonly appFor: (principal: Principal) => ReturnType<typeof createProtocolRouter>,
   ) {
     // Never serves a request itself; it exists so the SDK's node adapter accepts it.
     super(NO_DEFAULT_AGENT)
@@ -105,7 +105,10 @@ export function createHttpHandler(
       ? { agentFactory: (sessionId) => config(sessionId), sessions: new SessionRegistry() }
       : { ...config, sessions: config.sessions ?? new SessionRegistry() }
 
-  const router = new PrincipalRouter(authenticate, limits, (principal) => createAgentApp(bridge, { principal }))
+  const v2Sessions = new SessionRegistry()
+  const router = new PrincipalRouter(authenticate, limits, (principal) =>
+    createProtocolRouter(bridge, { principal, v2Sessions }),
+  )
   const node = createNodeHttpHandler(router, { maxRequestBodyBytes })
 
   return {
