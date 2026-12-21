@@ -430,9 +430,7 @@ show. This may be correct, since a client resuming an in-memory session
 plausibly still has the transcript, but the difference is undocumented in ACP
 and untested here.
 
-**`loadSession` restamps timestamps.** `createdAt` and `lastUpdated` are set to
-the load time, not the session's real times, so `listSessions` reports when a
-session was last loaded rather than when it was last used.
+**`loadSession` without a `sessionStore` stamps a restored session with the load time.** A load keeps the last-used time of a live session or a stored record, but after a restart with no store the bridge has no record of when the session was last used, so `listSessions` reports the load time. Upstream this wants the SDK to expose a session's timestamps from its own storage.
 
 **Loading a stored HTTP session trusts the `agentFactory` unless there is a
 `sessionStore`.** With a store, the owner is recorded on each session's record
