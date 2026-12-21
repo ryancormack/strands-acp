@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Agent } from '@strands-agents/sdk'
-import type { AgentApp } from '@agentclientprotocol/sdk'
+import type { AgentApp, AgentConnectionLifecycle, AgentConnector } from '@agentclientprotocol/sdk'
 import { AcpServer, type ConnectionLimits } from '@agentclientprotocol/sdk/experimental/server'
 import {
   createNodeHttpHandler,
@@ -37,10 +37,11 @@ const NO_DEFAULT_AGENT = { createAgent: (): never => { throw new Error('strands-
 /**
  * Routes each request to the `AcpServer` of the caller it authenticates as.
  * Connection ids live in each server's own registry, so one caller's id is
- * unknown (404) on another's.
+ * unknown (404) on another's. A caller's server is dropped once it has no open
+ * connection and no request in flight, so the map tracks active callers only.
  */
 class PrincipalRouter extends AcpServer {
-  private readonly servers = new Map<string, AcpServer>()
+  private readonly servers = new Map<string, { server: AcpServer; connections: number; requests: number }>()
 
   constructor(
     private readonly authenticate: HttpHandlerOptions['authenticate'],
@@ -58,17 +59,46 @@ class PrincipalRouter extends AcpServer {
       throw new TypeError('authenticate must return a Principal with a non-empty string id')
     }
 
-    let server = this.servers.get(principal.id)
-    if (!server) {
-      server = new AcpServer({ ...this.limits, ...NO_DEFAULT_AGENT })
-      this.servers.set(principal.id, server)
+    const id = principal.id
+    let entry = this.servers.get(id)
+    if (!entry) {
+      entry = { server: new AcpServer({ ...this.limits, ...NO_DEFAULT_AGENT }), connections: 0, requests: 0 }
+      this.servers.set(id, entry)
     }
-    // Only read when this request is an initialize, so each connection gets the claims it opened with.
-    return server.handleRequest(request, { createAgent: () => this.appFor(principal) })
+    const caller = entry
+    const release = () => {
+      if (caller.connections === 0 && caller.requests === 0 && this.servers.get(id) === caller) this.servers.delete(id)
+    }
+
+    // Only called when this request is an initialize, so each connection gets the claims it opened with.
+    const createAgent = (): AgentConnector => ({
+      connect: (stream, options) => {
+        // The app's type omits `options`, but the server's `deferConnectHandlers` must still reach it.
+        const app: AgentConnector = this.appFor(principal)
+        const connection = app.connect(stream, options) as AgentConnectionLifecycle
+        if (connection.closed) {
+          caller.connections++
+          const closed = () => {
+            caller.connections--
+            release()
+          }
+          void connection.closed.then(closed, closed)
+        }
+        return connection
+      },
+    })
+
+    caller.requests++
+    try {
+      return await caller.server.handleRequest(request, { createAgent })
+    } finally {
+      caller.requests--
+      release()
+    }
   }
 
   override async close(): Promise<void> {
-    await Promise.all([...this.servers.values()].map((server) => server.close()))
+    await Promise.all([...this.servers.values()].map(({ server }) => server.close()))
     this.servers.clear()
     await super.close()
   }
