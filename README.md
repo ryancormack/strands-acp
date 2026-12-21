@@ -447,9 +447,6 @@ any record that is missing, unowned or owned by someone else. Without one, the
 bridge has nothing to check a session on disk against, so a load is only as
 isolated as the factory's storage. Scope that storage by `principal`.
 
-**One `AcpServer` is kept per caller id for the handler's lifetime.** The map
-grows with the number of distinct callers and is only cleared by `close()`.
-
 **`mcpServers` is forwarded, not honoured.** The bridge passes the client's MCP
 server list to the `agentFactory` and does nothing else with it. Connecting
 those servers is the factory's job. A client that configures MCP servers and
