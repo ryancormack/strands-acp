@@ -414,12 +414,6 @@ implementation is to map a mode onto a `PermissionPolicy` and swap the active
 policy. Until then a client cannot express "plan mode denies every mutating
 tool".
 
-**The ACP `authenticate` method always succeeds.** It returns an empty response
-without checking anything. No `authMethods` are advertised, so a client should
-never call it, but the default fails open rather than closed. This is the
-protocol method, not the HTTP transport's `authenticate` option, which does
-check every request.
-
 **`listSessions` needs a `sessionStore` to see past the current process.**
 Without one it iterates the in-memory map only, so it returns an empty list after
 a restart even when sessions are resumable from disk. See
