@@ -244,6 +244,12 @@ export class AcpAgent {
       }
     }
 
+    // Loading is not use: keep the last-used time a live session or stored record already has.
+    const storedUpdatedAt = stored?.updatedAt ? new Date(stored.updatedAt) : undefined
+    const lastUpdated =
+      live?.lastUpdated ??
+      (storedUpdatedAt && !Number.isNaN(storedUpdatedAt.getTime()) ? storedUpdatedAt : new Date())
+
     const sessionParams = { cwd: params.cwd, mcpServers: params.mcpServers } as acp.NewSessionRequest
     const agent = this.agentFactory(params.sessionId, sessionParams, this.context)
     this.sessions.set(params.sessionId, {
@@ -252,8 +258,8 @@ export class AcpAgent {
       permissionOverrides: new Map(),
       abortController: null,
       cwd: params.cwd,
-      createdAt: new Date(),
-      lastUpdated: new Date(),
+      createdAt: live?.createdAt ?? lastUpdated,
+      lastUpdated,
       // A stored title is the only human-readable label a reloaded session has.
       title: stored?.title ?? null,
       params: sessionParams,
@@ -427,8 +433,9 @@ export class AcpAgent {
     return { outcome: outcome.cancelled ? 'cancelled' : 'denied', announced: true }
   }
 
-  async authenticate(_params: acp.AuthenticateRequest): Promise<acp.AuthenticateResponse> {
-    return {}
+  /** No `authMethods` are advertised, so every method id is unknown and the request fails closed. */
+  async authenticate(params: acp.AuthenticateRequest): Promise<acp.AuthenticateResponse> {
+    throw acp.RequestError.invalidParams({ methodId: params.methodId }, 'no authentication methods are advertised')
   }
 
   async setSessionMode(_params: acp.SetSessionModeRequest): Promise<acp.SetSessionModeResponse> {

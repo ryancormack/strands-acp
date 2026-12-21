@@ -414,12 +414,6 @@ implementation is to map a mode onto a `PermissionPolicy` and swap the active
 policy. Until then a client cannot express "plan mode denies every mutating
 tool".
 
-**The ACP `authenticate` method always succeeds.** It returns an empty response
-without checking anything. No `authMethods` are advertised, so a client should
-never call it, but the default fails open rather than closed. This is the
-protocol method, not the HTTP transport's `authenticate` option, which does
-check every request.
-
 **`listSessions` needs a `sessionStore` to see past the current process.**
 Without one it iterates the in-memory map only, so it returns an empty list after
 a restart even when sessions are resumable from disk. See
@@ -436,9 +430,7 @@ show. This may be correct, since a client resuming an in-memory session
 plausibly still has the transcript, but the difference is undocumented in ACP
 and untested here.
 
-**`loadSession` restamps timestamps.** `createdAt` and `lastUpdated` are set to
-the load time, not the session's real times, so `listSessions` reports when a
-session was last loaded rather than when it was last used.
+**`loadSession` without a `sessionStore` stamps a restored session with the load time.** A load keeps the last-used time of a live session or a stored record, but after a restart with no store the bridge has no record of when the session was last used, so `listSessions` reports the load time. Upstream this wants the SDK to expose a session's timestamps from its own storage.
 
 **Loading a stored HTTP session trusts the `agentFactory` unless there is a
 `sessionStore`.** With a store, the owner is recorded on each session's record
@@ -446,9 +438,6 @@ session was last loaded rather than when it was last used.
 any record that is missing, unowned or owned by someone else. Without one, the
 bridge has nothing to check a session on disk against, so a load is only as
 isolated as the factory's storage. Scope that storage by `principal`.
-
-**One `AcpServer` is kept per caller id for the handler's lifetime.** The map
-grows with the number of distinct callers and is only cleared by `close()`.
 
 **`mcpServers` is forwarded, not honoured.** The bridge passes the client's MCP
 server list to the `agentFactory` and does nothing else with it. Connecting
