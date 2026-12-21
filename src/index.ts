@@ -27,3 +27,4 @@ export {
   STRANDS_SESSION_ID_PATTERN,
   type SessionStore,
 } from './session-store.js'
+export { createAgentAppV2, createProtocolRouter } from './acp-agent-v2.js'
