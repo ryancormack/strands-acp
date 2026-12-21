@@ -24,6 +24,7 @@ export function connectClient(impl: Client, stream: acp.Stream) {
   return {
     connection,
     initialize: (params: acp.InitializeRequest) => agent.request('initialize', params),
+    authenticate: (params: acp.AuthenticateRequest) => agent.request('authenticate', params),
     newSession: (params: acp.NewSessionRequest) => agent.request('session/new', params),
     loadSession: (params: acp.LoadSessionRequest) => agent.request('session/load', params),
     resumeSession: (params: acp.ResumeSessionRequest) => agent.request('session/resume', params),

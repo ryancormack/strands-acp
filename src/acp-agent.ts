@@ -433,8 +433,9 @@ export class AcpAgent {
     return { outcome: outcome.cancelled ? 'cancelled' : 'denied', announced: true }
   }
 
-  async authenticate(_params: acp.AuthenticateRequest): Promise<acp.AuthenticateResponse> {
-    return {}
+  /** No `authMethods` are advertised, so every method id is unknown and the request fails closed. */
+  async authenticate(params: acp.AuthenticateRequest): Promise<acp.AuthenticateResponse> {
+    throw acp.RequestError.invalidParams({ methodId: params.methodId }, 'no authentication methods are advertised')
   }
 
   async setSessionMode(_params: acp.SetSessionModeRequest): Promise<acp.SetSessionModeResponse> {
