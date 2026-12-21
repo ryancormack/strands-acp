@@ -1574,4 +1574,33 @@ describe('AcpAgent', () => {
     expect(seen).toEqual([created.sessionId])
   })
 
+  it('loadSession keeps the stored updatedAt rather than the load time', async () => {
+    const store = createMemoryStore()
+    const updatedAt = '2020-01-02T03:04:05.000Z'
+    await store.save({ sessionId: 'a'.repeat(32), cwd: '/p', title: 'old', updatedAt })
+
+    const { clientConn } = createConnectionPair({
+      agentFactory: () => Object.assign(createMockAgent(), { messages: [] }),
+      sessionStore: store,
+    })
+    await clientConn.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    await clientConn.loadSession({ sessionId: 'a'.repeat(32), cwd: '/p', mcpServers: [] })
+
+    const listed = await clientConn.listSessions({})
+    expect(listed.sessions).toEqual([{ sessionId: 'a'.repeat(32), cwd: '/p', title: 'old', updatedAt }])
+    expect((await store.list({}))[0]!.updatedAt).toBe(updatedAt)
+  })
+
+  it('loadSession of a live session keeps its timestamps', async () => {
+    const { clientConn } = createConnectionPair(() => Object.assign(createMockAgent(), { messages: [] }))
+    await clientConn.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await clientConn.newSession({ cwd: '/p', mcpServers: [] })
+    const before = (await clientConn.listSessions({})).sessions[0]!.updatedAt
+
+    await new Promise((r) => setTimeout(r, 10))
+    await clientConn.loadSession({ sessionId, cwd: '/p', mcpServers: [] })
+
+    expect((await clientConn.listSessions({})).sessions[0]!.updatedAt).toBe(before)
+  })
+
 })
