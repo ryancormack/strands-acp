@@ -123,6 +123,14 @@ describe('AcpAgent', () => {
     expect(response.agentInfo?.version).toBe(packageJson.version)
   })
 
+  it('authenticate fails closed because no auth methods are advertised', async () => {
+    const { clientConn } = createConnectionPair(agentFactory)
+    const response = await clientConn.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    expect(response.authMethods ?? []).toEqual([])
+
+    await expect(clientConn.authenticate({ methodId: 'anything' })).rejects.toMatchObject({ code: -32602 })
+  })
+
   // -----------------------------------------------------------------------
   // Session creation
   // -----------------------------------------------------------------------
