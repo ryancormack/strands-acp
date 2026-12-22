@@ -178,6 +178,16 @@ describe('ACP v2 agent migration checklist', () => {
     expect(after.sessions.map((s) => s.sessionId)).not.toContain(sessionId)
   })
 
+  it('#2 a relative cwd on session/new, session/resume and session/list is rejected with -32602', async () => {
+    const h = harness()
+    const { conn, sessionId } = await start(h)
+    await expect(conn.agent.request('session/new', { cwd: 'project' })).rejects.toMatchObject({ code: -32602 })
+    await expect(conn.agent.request('session/resume', { sessionId, cwd: './project' })).rejects.toMatchObject({ code: -32602 })
+    await expect(conn.agent.request('session/list', { cwd: 'project' })).rejects.toMatchObject({ code: -32602 })
+    const listed = await conn.agent.request('session/list', { cwd: '/project' })
+    expect(listed.sessions.map((s) => s.sessionId)).toEqual([sessionId])
+  })
+
   it('#3 no authMethods are returned and auth/login is not served', async () => {
     const peer = rawPeer(createProtocolRouter(agentConfig().config))
     const init = await peer.request('initialize', V2_INIT)

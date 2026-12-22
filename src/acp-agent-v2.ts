@@ -82,6 +82,13 @@ function promptInput(prompt: v2.PromptRequest['prompt']): ReturnType<typeof toSt
   }
 }
 
+/** v2 requires -32602 for a relative cwd; POSIX or Windows absolute, as the SDK checks MCP commands. */
+function assertAbsoluteCwd(cwd: unknown): void {
+  if (typeof cwd !== 'string' || !/^(?:[\\/]|[A-Za-z]:[\\/])/.test(cwd)) {
+    throw v2.RequestError.invalidParams({ cwd }, `cwd must be an absolute path: ${String(cwd)}`)
+  }
+}
+
 function validKey(key: unknown): key is string | null | undefined {
   return key == null || (typeof key === 'string' && key.length >= 1 && key.length <= 255)
 }
@@ -110,6 +117,7 @@ class AcpAgentV2 {
   }
 
   newSession(params: v2.NewSessionRequest): v2.NewSessionResponse {
+    assertAbsoluteCwd(params.cwd)
     // shortcut: no MCP transports are advertised, so any mcpServers entry is rejected.
     v2.assertSupportedMcpServers(params.mcpServers, CAPABILITIES.session?.mcp)
     const sessionId = generateSessionId()
@@ -133,6 +141,7 @@ class AcpAgentV2 {
   /** Replays retained history when asked, then always sends the current state before responding. */
   async resumeSession(params: v2.ResumeSessionRequest, client: v2.AgentContext): Promise<v2.ResumeSessionResponse> {
     const { session, state } = this.owned(params.sessionId)
+    assertAbsoluteCwd(params.cwd)
     v2.assertSupportedMcpServers(params.mcpServers, CAPABILITIES.session?.mcp)
     const replayFrom = params.replayFrom
     if (replayFrom != null && replayFrom.type !== 'start') {
@@ -165,6 +174,7 @@ class AcpAgentV2 {
   }
 
   listSessions(params: v2.ListSessionsRequest): v2.ListSessionsResponse {
+    if (params.cwd != null) assertAbsoluteCwd(params.cwd)
     const sessions = [...this.sessions.entries()]
       .filter(([id, s]) => this.turns.has(id) && s.owner === this.principal?.id)
       .filter(([, s]) => params.cwd == null || s.cwd === params.cwd)
