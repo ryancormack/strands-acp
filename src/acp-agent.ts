@@ -523,21 +523,27 @@ export class AcpAgent {
     if (session.title === null) session.title = deriveTitle(params.prompt)
 
     session.abortController?.abort()
-    session.abortController = new AbortController()
-    const { signal } = session.abortController
+    const controller = new AbortController()
+    session.abortController = controller
+    const { signal } = controller
 
-    const input = toStrandsInput(params.prompt)
-    const invocationState = { acp: { sessionId: params.sessionId, ...this.context } }
-    const result = await runTurn(
-      session.agent,
-      input,
-      signal,
-      this.v1TurnSink(params.sessionId, session, client),
-      invocationState,
-    )
+    let result
+    try {
+      const input = toStrandsInput(params.prompt)
+      const invocationState = { acp: { sessionId: params.sessionId, ...this.context } }
+      result = await runTurn(
+        session.agent,
+        input,
+        signal,
+        this.v1TurnSink(params.sessionId, session, client),
+        invocationState,
+      )
+    } finally {
+      // A newer prompt may have replaced this turn's controller; leave that one alone.
+      if (session.abortController === controller) session.abortController = null
+    }
     if (result.outcome === 'aborted') return { stopReason: 'cancelled' }
 
-    session.abortController = null
     session.lastUpdated = new Date()
     await this.persistSession(params.sessionId, session)
     if (result.cancelledByGate) return { stopReason: 'cancelled' }
