@@ -384,6 +384,54 @@ describe('ACP v2 agent migration checklist', () => {
     expect(h.updates.at(-1)).toMatchObject({ state: 'idle', stopReason: 'end_turn' })
   })
 
+  it('#20 every state_update reports an empty background list, and no tool call is paused or cancellable', async () => {
+    const h = harness()
+    const { conn, sessionId } = await start(h)
+    await conn.agent.request('session/resume', { sessionId, cwd: '/project' })
+    await conn.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'go' }] })
+    await until(() => h.updates.some(isIdle) && h.updates.filter((u) => u.sessionUpdate === 'state_update').length > 4, 'idle')
+    await conn.agent.request('session/resume', { sessionId, cwd: '/project' })
+
+    const states = h.updates.filter((u) => u.sessionUpdate === 'state_update')
+    expect(states.map((u) => (u as { state: string }).state)).toEqual(['idle', 'running', 'requires_action', 'running', 'idle', 'idle'])
+    for (const s of states) expect((s as { background?: unknown }).background).toEqual([])
+    const tools = h.updates.filter((u) => u.sessionUpdate === 'tool_call_update') as v2.ToolCallUpdate[]
+    expect(tools.length).toBeGreaterThan(0)
+    for (const t of tools) {
+      expect(t.status).not.toBe('paused')
+      expect(t.capabilities?.cancel ?? null).toBeNull()
+    }
+  })
+
+  it('#20 tool_call/cancel and terminal/cancel answer -32602 for items that are not cancellable, -32002 for an unknown session', async () => {
+    const pending = hang()
+    const h = harness({ answer: pending.answer })
+    const { conn, sessionId } = await start(h)
+    await conn.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'go' }] })
+    await until(() => h.permissions.length === 1, 'permission request')
+
+    const peer = rawPeer(h.router)
+    await peer.request('initialize', V2_INIT)
+    const live = await peer.request('tool_call/cancel', { sessionId, toolCallId: 'call-1' })
+    expect(live.error?.code).toBe(-32602)
+    const unknownCall = await peer.request('tool_call/cancel', { sessionId, toolCallId: 'nope' })
+    expect(unknownCall.error?.code).toBe(-32602)
+    const terminal = await peer.request('terminal/cancel', { sessionId, terminalId: 'nope' })
+    expect(terminal.error?.code).toBe(-32602)
+    const missing = await peer.request('tool_call/cancel', { sessionId: 'not-a-session', toolCallId: 'call-1' })
+    expect(missing.error).toMatchObject({ code: -32002, data: { sessionId: 'not-a-session' } })
+    const missingTerminal = await peer.request('terminal/cancel', { sessionId: 'not-a-session', terminalId: 't' })
+    expect(missingTerminal.error).toMatchObject({ code: -32002, data: { sessionId: 'not-a-session' } })
+
+    // Refusing the per-item cancel leaves the turn as it was.
+    expect(pending.withdrawn()).toBe(false)
+    expect(h.updates.some(isIdle)).toBe(false)
+    await conn.agent.notify('session/cancel', { sessionId })
+    await until(() => h.updates.some(isIdle), 'idle')
+    expect(h.updates.at(-1)).toMatchObject({ state: 'idle', stopReason: 'cancelled', background: [] })
+    expect(h.sideEffects).toEqual([])
+  })
+
   it('#17 required error codes: -32600 before init and for a late initialize, -32601, -32002 with sessionId', async () => {
     const peer = rawPeer(createProtocolRouter(agentConfig().config))
     const early = await peer.request('session/new', { cwd: '/project' })
