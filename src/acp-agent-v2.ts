@@ -153,7 +153,7 @@ class AcpAgentV2 {
         release()
       }
     }
-    await send(state.current ?? { sessionUpdate: 'state_update', state: 'idle' })
+    await send(state.current ?? { sessionUpdate: 'state_update', state: 'idle', background: [] })
     return { configOptions: [], availableCommands: [] }
   }
 
@@ -195,6 +195,12 @@ class AcpAgentV2 {
     session.agent.cancel()
     state.turn.controller.abort()
     await state.turn.done
+  }
+
+  /** No tool call or terminal advertises `capabilities.cancel`, so none can be cancelled one by one. */
+  cancelItem(sessionId: string, item: string): never {
+    this.owned(sessionId)
+    throw v2.RequestError.invalidParams(undefined, `${item} is unknown or not cancellable`)
   }
 
   prompt(params: v2.PromptRequest, client: v2.AgentContext, signal: AbortSignal): v2.PromptResponse | Promise<v2.PromptResponse> {
@@ -287,7 +293,8 @@ class AcpAgentV2 {
     const send = async (update: v2.SessionUpdate) => {
       // shortcut: live updates go to the connection that sent the prompt, not one that resumed later.
       if (state.replaying) await state.replaying
-      if (update.sessionUpdate === 'state_update') state.current = update
+      // All work is foreground, so every state update reports an empty background list.
+      if (update.sessionUpdate === 'state_update') update = state.current = { ...update, background: [] }
       else record(state.history, update)
       await client.notify('session/update', { sessionId, update })
     }
@@ -456,6 +463,8 @@ export function createAgentAppV2(
     .onRequest('session/close', ({ params }) => bridge.closeSession(params))
     .onRequest('session/prompt', ({ params, client, signal }) => bridge.prompt(params, client, signal))
     .onNotification('session/cancel', ({ params }) => bridge.cancel(params))
+    .onRequest('tool_call/cancel', ({ params }) => bridge.cancelItem(params.sessionId, `Tool call '${params.toolCallId}'`))
+    .onRequest('terminal/cancel', ({ params }) => bridge.cancelItem(params.sessionId, `Terminal '${params.terminalId}'`))
 }
 
 /**
