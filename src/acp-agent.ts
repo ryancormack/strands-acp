@@ -307,6 +307,7 @@ export class AcpAgent {
             sessionUpdate: 'tool_call',
             toolCallId: toolUse.toolUseId,
             title: toolUse.name,
+            name: toolUse.name,
             kind,
             status: 'completed',
             rawInput: (toolUse.input ?? {}) as Record<string, unknown>,
@@ -361,6 +362,7 @@ export class AcpAgent {
       sessionUpdate: 'tool_call',
       toolCallId: event.toolUse.toolUseId,
       title: event.toolUse.name,
+      name: event.toolUse.name,
       kind,
       status,
       rawInput: event.toolUse.input as Record<string, unknown>,
@@ -410,6 +412,7 @@ export class AcpAgent {
       toolCall: {
         toolCallId: event.toolUse.toolUseId,
         title: event.toolUse.name,
+        name: event.toolUse.name,
         kind,
         status: 'pending',
         rawInput: event.toolUse.input as Record<string, unknown>,
@@ -520,21 +523,27 @@ export class AcpAgent {
     if (session.title === null) session.title = deriveTitle(params.prompt)
 
     session.abortController?.abort()
-    session.abortController = new AbortController()
-    const { signal } = session.abortController
+    const controller = new AbortController()
+    session.abortController = controller
+    const { signal } = controller
 
-    const input = toStrandsInput(params.prompt)
-    const invocationState = { acp: { sessionId: params.sessionId, ...this.context } }
-    const result = await runTurn(
-      session.agent,
-      input,
-      signal,
-      this.v1TurnSink(params.sessionId, session, client),
-      invocationState,
-    )
+    let result
+    try {
+      const input = toStrandsInput(params.prompt)
+      const invocationState = { acp: { sessionId: params.sessionId, ...this.context } }
+      result = await runTurn(
+        session.agent,
+        input,
+        signal,
+        this.v1TurnSink(params.sessionId, session, client),
+        invocationState,
+      )
+    } finally {
+      // A newer prompt may have replaced this turn's controller; leave that one alone.
+      if (session.abortController === controller) session.abortController = null
+    }
     if (result.outcome === 'aborted') return { stopReason: 'cancelled' }
 
-    session.abortController = null
     session.lastUpdated = new Date()
     await this.persistSession(params.sessionId, session)
     if (result.cancelledByGate) return { stopReason: 'cancelled' }
@@ -559,6 +568,7 @@ export class AcpAgent {
           sessionUpdate: 'tool_call',
           toolCallId: toolUseId,
           title: name,
+          name,
           kind: inferToolKind(name, this.toolKinds),
           // Input is still streaming and the call may yet need approval.
           status: 'pending',
@@ -604,6 +614,7 @@ export class AcpAgent {
             sessionUpdate: 'tool_call',
             toolCallId: toolUse.toolUseId,
             title: toolUse.name,
+            name: toolUse.name,
             kind,
             status: 'in_progress',
             rawInput: toolUse.input as Record<string, unknown>,

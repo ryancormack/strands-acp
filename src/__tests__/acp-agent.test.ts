@@ -10,7 +10,8 @@ import {
 import { connectClient, type Client, type ClientConnection } from './support/client.js'
 import { createAgentApp, type AcpBridgeConfig } from '../acp-agent.js'
 import { STRANDS_SESSION_ID_PATTERN, type SessionStore } from '../session-store.js'
-import { TextBlock, ImageBlock, type Agent } from '@strands-agents/sdk'
+import { SessionRegistry } from '../session-registry.js'
+import { TextBlock, ImageBlock, InjectedBlock, Message, type Agent } from '@strands-agents/sdk'
 import packageJson from '../../package.json' with { type: 'json' }
 
 // ---------------------------------------------------------------------------
@@ -267,6 +268,7 @@ describe('AcpAgent', () => {
     )
     expect((toolCall!.update as any).toolCallId).toBe('tool-1')
     expect((toolCall!.update as any).title).toBe('myTool')
+    expect((toolCall!.update as any).name).toBe('myTool')
     expect((toolCall!.update as any).status).toBe('in_progress')
 
     const toolUpdate = client.updates.find(
@@ -1445,7 +1447,37 @@ describe('AcpAgent', () => {
 
     const toolCall = client.updates.find((u) => (u.update as any).sessionUpdate === 'tool_call')
     expect((toolCall!.update as any).kind).toBe('read')
+    expect((toolCall!.update as any).name).toBe('file_read')
     expect((toolCall!.update as any).status).toBe('completed')
+  })
+
+  it('loadSession does not replay injected context as a user message', async () => {
+    const agent = {
+      messages: [
+        new Message({
+          role: 'user',
+          content: [new TextBlock('Refactor the tokenizer.'), new InjectedBlock({ text: 'cwd: /repo', source: 'env' })],
+        }),
+        new Message({ role: 'assistant', content: [new TextBlock('Done.')] }),
+      ],
+      stream: async function* () {
+        return { stopReason: 'endTurn' } as any
+      },
+      cancel: vi.fn(),
+    } as unknown as Agent
+
+    const { clientConn, client } = createConnectionPair(() => agent)
+
+    await clientConn.initialize({
+      protocolVersion: PROTOCOL_VERSION,
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
+    })
+    await clientConn.loadSession({ sessionId: 'restored', cwd: '/p', mcpServers: [] })
+
+    expect(client.updates.map((u) => u.update)).toEqual([
+      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Refactor the tokenizer.' } },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } },
+    ])
   })
 
   it('cancel releases the agent stream so its cleanup runs', async () => {
@@ -1492,6 +1524,70 @@ describe('AcpAgent', () => {
     // Without releasing the generator, this stays false: breaking out of the
     // consumer loop alone never runs the agent's own cleanup.
     expect(cleanedUp).toBe(true)
+  })
+
+  describe('abort controller cleanup', () => {
+    /** Each stream call parks until released, then throws or returns as told. */
+    function createParkedAgent() {
+      const calls: Array<{ release: (outcome: 'throw' | 'return') => void }> = []
+      const agent = {
+        messages: [],
+        stream: async function* () {
+          const outcome = await new Promise<'throw' | 'return'>((release) => calls.push({ release }))
+          if (outcome === 'throw') throw new Error('stream torn down')
+          return { stopReason: 'endTurn' } as any
+        },
+        cancel: vi.fn(),
+      } as unknown as Agent
+      return { agent, calls }
+    }
+
+    async function start(registry: SessionRegistry, agent: Agent) {
+      const { clientConn } = createConnectionPair({ agentFactory: () => agent, sessions: registry })
+      await clientConn.initialize({
+        protocolVersion: PROTOCOL_VERSION,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
+      })
+      const { sessionId } = await clientConn.newSession({ cwd: '/p', mcpServers: [] })
+      return { clientConn, sessionId }
+    }
+
+    it('clears the controller when an aborted turn ends', async () => {
+      const registry = new SessionRegistry()
+      const { agent, calls } = createParkedAgent()
+      const { clientConn, sessionId } = await start(registry, agent)
+
+      const pending = clientConn.prompt({ sessionId, prompt: [{ type: 'text', text: 'go' }] })
+      await vi.waitFor(() => expect(calls).toHaveLength(1))
+      await clientConn.cancel({ sessionId })
+      await vi.waitFor(() => expect(registry.get(sessionId)!.abortController!.signal.aborted).toBe(true))
+      calls[0].release('throw')
+
+      expect((await pending).stopReason).toBe('cancelled')
+      expect(registry.get(sessionId)!.abortController).toBeNull()
+    })
+
+    it('leaves a newer turn controller in place when an older turn ends', async () => {
+      const registry = new SessionRegistry()
+      const { agent, calls } = createParkedAgent()
+      const { clientConn, sessionId } = await start(registry, agent)
+
+      const first = clientConn.prompt({ sessionId, prompt: [{ type: 'text', text: 'one' }] })
+      await vi.waitFor(() => expect(calls).toHaveLength(1))
+      const second = clientConn.prompt({ sessionId, prompt: [{ type: 'text', text: 'two' }] })
+      await vi.waitFor(() => expect(calls).toHaveLength(2))
+      const secondController = registry.get(sessionId)!.abortController
+
+      // The second prompt aborted the first, so its stream now tears down.
+      calls[0].release('throw')
+      expect((await first).stopReason).toBe('cancelled')
+      expect(registry.get(sessionId)!.abortController).toBe(secondController)
+      expect(secondController!.signal.aborted).toBe(false)
+
+      calls[1].release('return')
+      expect((await second).stopReason).toBe('end_turn')
+      expect(registry.get(sessionId)!.abortController).toBeNull()
+    })
   })
 
   it('hands agentFactory the same session id it returns to the client', async () => {
