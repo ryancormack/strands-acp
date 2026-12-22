@@ -268,6 +268,7 @@ describe('AcpAgent', () => {
     )
     expect((toolCall!.update as any).toolCallId).toBe('tool-1')
     expect((toolCall!.update as any).title).toBe('myTool')
+    expect((toolCall!.update as any).name).toBe('myTool')
     expect((toolCall!.update as any).status).toBe('in_progress')
 
     const toolUpdate = client.updates.find(
@@ -1446,6 +1447,7 @@ describe('AcpAgent', () => {
 
     const toolCall = client.updates.find((u) => (u.update as any).sessionUpdate === 'tool_call')
     expect((toolCall!.update as any).kind).toBe('read')
+    expect((toolCall!.update as any).name).toBe('file_read')
     expect((toolCall!.update as any).status).toBe('completed')
   })
 

@@ -179,6 +179,7 @@ describe('AcpAgent permission gating', () => {
 
     expect(client.requests).toHaveLength(1)
     expect(client.requests[0].toolCall.title).toBe('file_write')
+    expect(client.requests[0].toolCall.name).toBe('file_write')
     expect(client.requests[0].toolCall.kind).toBe('edit')
     expect(client.requests[0].toolCall.locations).toEqual([{ path: '/a.ts' }])
     expect(client.requests[0].options.map((o) => o.kind)).toEqual([
@@ -368,6 +369,7 @@ describe('AcpAgent permission gating', () => {
       (u) => (u.update as never as { sessionUpdate?: string }).sessionUpdate === 'tool_call',
     )
     expect(announces).toHaveLength(1)
+    expect((announces[0].update as { name?: string }).name).toBe('bash')
     expect(executed).toEqual(['bash'])
 
     // Status only moves forward: pending while streaming and awaiting approval, then running, then done.
@@ -435,6 +437,7 @@ describe('AcpAgent permission gating', () => {
       (u) => (u.update as never as { sessionUpdate?: string }).sessionUpdate === 'tool_call',
     )
     expect(announces).toHaveLength(1)
+    expect((announces[0].update as { name?: string }).name).toBe('bash')
     expect(executed).toEqual(['bash'])
   })
 
