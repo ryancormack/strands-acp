@@ -45,7 +45,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.15.0"
+    "@agentclientprotocol/sdk": "2.16.0"
   },
   "peerDependencies": {
     "@strands-agents/sdk": "^1.0.0"
