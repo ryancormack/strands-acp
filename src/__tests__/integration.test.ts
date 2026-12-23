@@ -176,6 +176,18 @@ describe('real Strands Agent over a real ACP connection', () => {
     expect(text).toContain('all done')
   })
 
+  it('shows an object returned by a tool as tool call content', async () => {
+    const harness = buildHarness([])
+    await runPrompt(harness)
+
+    const update = harness.client.updates
+      .map((u) => u.update as { sessionUpdate?: string; status?: string; content?: unknown })
+      .find((u) => u.sessionUpdate === 'tool_call_update' && u.status === 'completed')
+    expect(update?.content).toEqual([
+      { type: 'content', content: { type: 'text', text: '```json\n{\n  "written": "/tmp/a.txt"\n}\n```' } },
+    ])
+  })
+
   it('asks the client, then runs the real tool when allowed', async () => {
     const harness = buildHarness(['allow_once'], { default: 'ask' })
     await runPrompt(harness)
