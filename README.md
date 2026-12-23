@@ -118,7 +118,7 @@ const config: AcpBridgeConfig = {
 }
 ```
 
-On Strands >= 1.30 the bridge calls `agent.shutdown()` when it drops a session's agent (`session/close`, an agent replaced by load or resume, and `close()` on an HTTP handler that owns its registry), after any running turn ends. A factory for the `subagent` tool must also return a fresh agent per call, because Strands shuts the returned agent down after each call.
+On Strands >= 1.30 the bridge calls `agent.shutdown()` when it drops a session's agent (`session/close`, an agent replaced by load or resume, `close()` on an HTTP handler that owns its registry, and the end of a stdio connection whose registry it owns), after any running turn ends. A factory for the `subagent` tool must also return a fresh agent per call, because Strands shuts the returned agent down after each call.
 
 ### Session listing
 
@@ -354,7 +354,7 @@ not work behind API Gateway + Lambda. WebSocket is not exposed yet.
 Creates an ACP stdio server bridging a Strands Agent to the Agent Client Protocol over stdin/stdout (newline-delimited JSON-RPC).
 
 - **config** `((sessionId: string) => Agent) | AcpBridgeConfig` - Either a simple factory function or a full configuration object.
-- **Returns** `AgentConnection`
+- **Returns** `AgentConnection`. When it closes (stdin ends or `close()` is called), its sessions end and their agents are shut down. Sessions in a `config.sessions` registry stay in place.
 
 ### `createHttpHandler(config, options)`
 
