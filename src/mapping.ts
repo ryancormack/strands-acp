@@ -143,10 +143,14 @@ export function mapToolResultContent(result: unknown): acp.ToolCallContent[] {
   const mapped: acp.ToolCallContent[] = []
   for (const block of content) {
     if (block === null || typeof block !== 'object') continue
-    const typed = block as { type?: string; text?: string }
+    const typed = block as { type?: string; text?: string; json?: unknown }
 
     if (typed.type === 'textBlock' && typeof typed.text === 'string') {
       mapped.push({ type: 'content', content: { type: 'text', text: typed.text } })
+    } else if (typed.type === 'jsonBlock' && typed.json !== undefined) {
+      // FunctionTool wraps an object return value as a jsonBlock.
+      const text = '```json\n' + JSON.stringify(typed.json, null, 2) + '\n```'
+      mapped.push({ type: 'content', content: { type: 'text', text } })
     }
   }
   return mapped
