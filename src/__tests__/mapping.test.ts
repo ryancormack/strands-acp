@@ -111,6 +111,16 @@ describe('mapToolResultContent', () => {
     ])
   })
 
+  it('maps json blocks to fenced, pretty-printed JSON text', () => {
+    const result = { content: [{ type: 'jsonBlock', json: { output: 'hi', exit_code: 0 } }] }
+    expect(mapToolResultContent(result)).toEqual([
+      {
+        type: 'content',
+        content: { type: 'text', text: '```json\n{\n  "output": "hi",\n  "exit_code": 0\n}\n```' },
+      },
+    ])
+  })
+
   it('skips blocks it cannot represent', () => {
     const result = { content: [{ type: 'somethingElse' }, { type: 'textBlock', text: 'kept' }] }
     expect(mapToolResultContent(result)).toEqual([
