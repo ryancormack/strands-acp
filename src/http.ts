@@ -6,7 +6,7 @@ import {
   createNodeHttpHandler,
   type NodeHttpHandlerOptions,
 } from '@agentclientprotocol/sdk/experimental/node'
-import { releaseAgent, type AcpBridgeConfig, type Principal } from './acp-agent.js'
+import { endSessions, type AcpBridgeConfig, type Principal } from './acp-agent.js'
 import { createProtocolRouter } from './acp-agent-v2.js'
 import { SessionRegistry } from './session-registry.js'
 
@@ -152,14 +152,7 @@ export function createHttpHandler(
     close: async () => {
       await router.close()
       // The v2 registry is always the handler's own.
-      const registries = ownsSessions ? [sessions, v2Sessions] : [v2Sessions]
-      const ended = registries.flatMap((registry) => [...registry.entries()].map(([id, session]) => ({ registry, id, session })))
-      for (const { registry, id, session } of ended) {
-        session.agent.cancel()
-        session.abortController?.abort()
-        registry.delete(id)
-      }
-      await Promise.all(ended.map(({ session }) => releaseAgent(session.agent)))
+      await Promise.all([ownsSessions ? endSessions(sessions) : undefined, endSessions(v2Sessions)])
     },
   }
 }
