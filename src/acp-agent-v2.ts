@@ -6,6 +6,8 @@ import {
   createAgentApp,
   generateSessionId,
   PACKAGE_VERSION,
+  releaseAgent,
+  trackTurn,
   type AcpBridgeConfig,
   type Principal,
   type SessionContext,
@@ -189,6 +191,7 @@ class AcpAgentV2 {
     await this.cancelTurn(session, state)
     this.sessions.delete(params.sessionId)
     this.turns.delete(params.sessionId)
+    await releaseAgent(session.agent)
     return {}
   }
 
@@ -315,7 +318,9 @@ class AcpAgentV2 {
       await send({ sessionUpdate: 'user_message', messageId: userMessageId, content: params.prompt })
       await send({ sessionUpdate: 'state_update', state: 'running' })
       const invocationState = { acp: { sessionId, ...this.context } }
-      const result = await runTurn(session.agent, input, signal, sink, invocationState)
+      const run = runTurn(session.agent, input, signal, sink, invocationState)
+      trackTurn(session.agent, run)
+      const result = await run
       session.lastUpdated = new Date()
       if (signal.aborted || result.outcome === 'aborted') {
         await sink.cancelOpenToolCalls()

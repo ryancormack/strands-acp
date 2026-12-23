@@ -30,7 +30,8 @@ export interface AcpHttpHandler {
   node(req: IncomingMessage, res: ServerResponse): void
   /**
    * Closes every open ACP connection. Sessions in a registry passed as
-   * `config.sessions` stay there; otherwise they end and their agents are shut down.
+   * `config.sessions` stay there; v1 sessions otherwise, and v2 sessions
+   * always, end and their agents are shut down.
    */
   close(): Promise<void>
 }
@@ -150,14 +151,15 @@ export function createHttpHandler(
     node,
     close: async () => {
       await router.close()
-      if (!ownsSessions) return
-      const ended = [...sessions.entries()]
-      for (const [sessionId, session] of ended) {
+      // The v2 registry is always the handler's own.
+      const registries = ownsSessions ? [sessions, v2Sessions] : [v2Sessions]
+      const ended = registries.flatMap((registry) => [...registry.entries()].map(([id, session]) => ({ registry, id, session })))
+      for (const { registry, id, session } of ended) {
         session.agent.cancel()
         session.abortController?.abort()
-        sessions.delete(sessionId)
+        registry.delete(id)
       }
-      await Promise.all(ended.map(([, session]) => releaseAgent(session.agent)))
+      await Promise.all(ended.map(({ session }) => releaseAgent(session.agent)))
     },
   }
 }

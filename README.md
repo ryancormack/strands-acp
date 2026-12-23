@@ -363,7 +363,7 @@ Imported from `@ryancormack/strands-acp/http`. Serves the bridge over ACP Stream
 - **config** - same as `createStdioServer`.
 - **options.authenticate** `(request: Request) => Principal | null | Promise<Principal | null>` - required. Called on every request; `null` answers 401.
 - **options** also takes the SDK's `ConnectionLimits` and `maxRequestBodyBytes`.
-- **Returns** `{ fetch, node, close }`. `close()` ends every open connection. Sessions in a `config.sessions` registry stay in place; otherwise they end and their agents are shut down.
+- **Returns** `{ fetch, node, close }`. `close()` ends every open connection. Sessions in a `config.sessions` registry stay in place; otherwise they end and their agents are shut down. v2 sessions always end, since the handler keeps them in a registry of its own.
 
 Built on the SDK's `experimental/server`, which may change in a minor SDK release.
 

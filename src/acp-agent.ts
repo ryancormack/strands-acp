@@ -145,6 +145,15 @@ async function shutdownAgent(agent: Agent): Promise<void> {
   }
 }
 
+/** Records a turn as running on its agent until it settles, so releaseAgent can wait for it. */
+export function trackTurn(agent: Agent, turn: Promise<unknown>): void {
+  const settled = Promise.allSettled([runningTurns.get(agent), turn])
+  runningTurns.set(agent, settled)
+  void settled.then(() => {
+    if (runningTurns.get(agent) === settled) runningTurns.delete(agent)
+  })
+}
+
 /**
  * Releases an agent the bridge no longer holds. An idle agent is shut down
  * before this resolves; one still running a turn is shut down once the turn
@@ -562,11 +571,7 @@ export class AcpAgent {
       const invocationState = { acp: { sessionId: params.sessionId, ...this.context } }
       const agent = session.agent
       const turn = runTurn(agent, input, signal, this.v1TurnSink(params.sessionId, session, client), invocationState)
-      const settled = Promise.allSettled([runningTurns.get(agent), turn])
-      runningTurns.set(agent, settled)
-      void settled.then(() => {
-        if (runningTurns.get(agent) === settled) runningTurns.delete(agent)
-      })
+      trackTurn(agent, turn)
       result = await turn
     } finally {
       // A newer prompt may have replaced this turn's controller; leave that one alone.
