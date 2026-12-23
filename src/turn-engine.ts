@@ -1,4 +1,4 @@
-import type { Agent } from '@strands-agents/sdk'
+import { AfterToolCallEvent, BeforeToolCallEvent, type Agent, type AgentStreamEvent } from '@strands-agents/sdk'
 import type { StrandsInput } from './prompt-input.js'
 
 export interface ToolUse {
@@ -34,6 +34,19 @@ export type TurnResult =
   /** The stream threw after the turn was aborted. */
   | { outcome: 'aborted' }
 
+/**
+ * A child agent run by `agent.asTool()` or the subagent tool surfaces its events
+ * on the parent stream wrapped in a tool stream event, at any nesting depth. Its
+ * tool calls are unwrapped so they go through the same gate: the child stays
+ * suspended at its yield until the parent stream resumes, so `cancel` set here
+ * stops the call. The child's text stays inside its tool result.
+ */
+function childToolEvent(event: AgentStreamEvent): BeforeToolCallEvent | AfterToolCallEvent | undefined {
+  if (event.type !== 'toolStreamUpdateEvent') return undefined
+  const data = (event.event as { data?: unknown }).data
+  return data instanceof BeforeToolCallEvent || data instanceof AfterToolCallEvent ? data : undefined
+}
+
 export async function runTurn(
   agent: Agent,
   input: StrandsInput,
@@ -48,7 +61,7 @@ export async function runTurn(
   try {
     let iterResult = await gen.next()
     while (!iterResult.done) {
-      const event = iterResult.value
+      const event = childToolEvent(iterResult.value) ?? iterResult.value
       if (signal.aborted) break
 
       switch (event.type) {

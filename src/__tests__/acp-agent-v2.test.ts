@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import * as acp from '@agentclientprotocol/sdk'
 import * as v2 from '@agentclientprotocol/sdk/experimental/v2'
 import { Agent, tool } from '@strands-agents/sdk'
+import { makeSubagent } from '@strands-agents/sdk/vended-tools/subagent'
 import { z } from 'zod'
 import { createProtocolRouter } from '../acp-agent-v2.js'
 import { connectClient } from './support/client.js'
@@ -199,5 +200,113 @@ describe('ACP v2 over the protocol router', () => {
     const response = await conn.prompt({ sessionId, prompt: [{ type: 'text', text: 'go' }] })
     expect(response.stopReason).toBe('end_turn')
     expect(updates.some((u) => u.update.sessionUpdate === 'tool_call')).toBe(true)
+  })
+})
+
+/**
+ * A parent agent whose only tool delegates to a child agent that owns
+ * `write_file`, through either `agent.asTool()` or the vended subagent tool.
+ */
+function delegatingHarness(via: 'asTool' | 'subagent', answer: Answer, policy: 'ask' | 'deny') {
+  const sideEffects: string[] = []
+  const writeFile = tool({
+    name: 'write_file',
+    description: 'Writes a file.',
+    inputSchema: z.object({ path: z.string(), content: z.string() }),
+    callback: ({ path }) => {
+      sideEffects.push(path)
+      return `wrote ${path}`
+    },
+  })
+  const childTurns = [
+    { toolUse: { name: 'write_file', toolUseId: 'child-1', input: { path: '/tmp/child.txt', content: 'hi' } } },
+    { text: 'child done' },
+  ]
+  const child = () => new Agent({ name: 'writer', model: new StubModel(childTurns), tools: [writeFile], printer: false })
+  const parent = (name: string, input: Record<string, unknown>, delegate: unknown) =>
+    new Agent({
+      model: new StubModel([{ toolUse: { name, toolUseId: 'parent-1', input } }, { text: 'all done' }]),
+      tools: [delegate as never],
+      printer: false,
+    })
+
+  const h = harness(answer)
+  const router = createProtocolRouter({
+    agentFactory: () =>
+      via === 'asTool'
+        ? parent('writer', { input: 'write it' }, child().asTool({ name: 'writer', description: 'Delegates writing.' }))
+        : parent('subagent', { task: 'write it' }, makeSubagent({ builder: child })),
+    permissions: { default: 'allow', tools: { write_file: policy } },
+  })
+  const clientToAgent = new TransformStream()
+  const agentToClient = new TransformStream()
+  router.connect(acp.ndJsonStream(agentToClient.writable, clientToAgent.readable))
+  return { ...h, stream: acp.ndJsonStream(clientToAgent.writable, agentToClient.readable), sideEffects }
+}
+
+const toolUpdates = (updates: v2.SessionUpdate[], toolCallId: string) =>
+  updates.filter((u) => u.sessionUpdate === 'tool_call_update' && (u as { toolCallId: string }).toolCallId === toolCallId) as Array<
+    v2.SessionUpdate & { status?: string }
+  >
+
+describe.each(['asTool', 'subagent'] as const)('v2 tool calls made by a child agent via %s', (via) => {
+  async function prompt(h: ReturnType<typeof delegatingHarness>) {
+    const started = await start(h)
+    await started.conn.agent.request('session/prompt', { sessionId: started.sessionId, prompt: [{ type: 'text', text: 'go' }] })
+    await until(() => h.updates.some(isIdle), 'idle')
+    return started
+  }
+
+  it('does not run a child tool the policy denies', async () => {
+    const h = delegatingHarness(via, 'allow_once', 'deny')
+    await prompt(h)
+
+    expect(h.sideEffects).toEqual([])
+    expect(h.permissions).toHaveLength(0)
+    expect(toolUpdates(h.updates, 'child-1').at(-1)?.status).toBe('failed')
+    expect(toolUpdates(h.updates, 'parent-1').at(-1)?.status).toBe('completed')
+    expect(h.updates.at(-1)).toMatchObject({ state: 'idle', stopReason: 'end_turn' })
+  })
+
+  it('asks on the parent session before a child tool marked ask, and honours a rejection', async () => {
+    const h = delegatingHarness(via, 'reject_once', 'ask')
+    const { sessionId } = await prompt(h)
+
+    expect(h.permissions).toHaveLength(1)
+    expect(h.permissions[0]).toMatchObject({
+      sessionId,
+      title: 'Allow write_file?',
+      subject: { type: 'tool_call', toolCall: { toolCallId: 'child-1', name: 'write_file', status: 'pending' } },
+    })
+    expect(kinds(h.updates)).toContain('state:requires_action')
+    expect(h.sideEffects).toEqual([])
+    expect(toolUpdates(h.updates, 'child-1').at(-1)?.status).toBe('cancelled')
+    expect(toolUpdates(h.updates, 'parent-1').at(-1)?.status).toBe('completed')
+  })
+
+  it('runs a child tool marked ask once allowed, reports it as tool_call_update upserts, and replays it', async () => {
+    const h = delegatingHarness(via, 'allow_once', 'ask')
+    const { conn, sessionId } = await prompt(h)
+
+    expect(h.permissions).toHaveLength(1)
+    expect(h.sideEffects).toEqual(['/tmp/child.txt'])
+    expect(h.updates.some((u) => (u.sessionUpdate as string) === 'tool_call')).toBe(false)
+
+    const childUpdates = toolUpdates(h.updates, 'child-1')
+    expect(childUpdates[0]).toMatchObject({ name: 'write_file', status: 'pending' })
+    expect(childUpdates.at(-1)).toMatchObject({ status: 'completed' })
+    // The parent's own call still completes after its child's.
+    const parentUpdates = toolUpdates(h.updates, 'parent-1')
+    expect(parentUpdates.at(-1)?.status).toBe('completed')
+    expect(h.updates.lastIndexOf(parentUpdates.at(-1)!)).toBeGreaterThan(h.updates.lastIndexOf(childUpdates.at(-1)!))
+
+    // History replays each call once as a whole entity in its final state.
+    const live = h.updates.length
+    await conn.agent.request('session/resume', { sessionId, cwd: '/project', replayFrom: { type: 'start' } })
+    const replayed = h.updates.slice(live)
+    expect(toolUpdates(replayed, 'parent-1')).toEqual([expect.objectContaining({ name: via === 'asTool' ? 'writer' : 'subagent', status: 'completed' })])
+    expect(toolUpdates(replayed, 'child-1')).toEqual([
+      expect.objectContaining({ name: 'write_file', rawInput: { path: '/tmp/child.txt', content: 'hi' }, status: 'completed' }),
+    ])
   })
 })

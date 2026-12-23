@@ -258,6 +258,8 @@ A rejection does not end the turn. The tool is skipped and the model receives an
 error result for that call, so it can explain itself or try another approach. An
 unrecognised option id fails closed.
 
+The policy also covers tools run by a child agent, through `agent.asTool()` or the vended `subagent` tool. The child's tool calls are gated by tool name like the parent's and reported on the parent session as ordinary tool calls.
+
 This works because `agent.stream()` is an async generator: the agent is suspended
 at the `beforeToolCallEvent` yield while the permission request is in flight, so
 the round-trip can take as long as the user needs, and setting the event's
