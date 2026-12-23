@@ -6,7 +6,7 @@ import {
   createNodeHttpHandler,
   type NodeHttpHandlerOptions,
 } from '@agentclientprotocol/sdk/experimental/node'
-import { createAgentApp, releaseAgent, type AcpBridgeConfig, type Principal } from './acp-agent.js'
+import { createAgentApp, endSessions, type AcpBridgeConfig, type Principal } from './acp-agent.js'
 import { SessionRegistry } from './session-registry.js'
 
 export type { Principal } from './acp-agent.js'
@@ -146,14 +146,7 @@ export function createHttpHandler(
     node,
     close: async () => {
       await router.close()
-      if (!ownsSessions) return
-      const ended = [...sessions.entries()]
-      for (const [sessionId, session] of ended) {
-        session.agent.cancel()
-        session.abortController?.abort()
-        sessions.delete(sessionId)
-      }
-      await Promise.all(ended.map(([, session]) => releaseAgent(session.agent)))
+      if (ownsSessions) await endSessions(sessions)
     },
   }
 }

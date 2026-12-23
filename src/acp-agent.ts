@@ -156,6 +156,17 @@ export async function releaseAgent(agent: Agent): Promise<void> {
   else await shutdownAgent(agent)
 }
 
+/** Cancels every session in a registry the caller owns, removes it and releases its agent. */
+export async function endSessions(sessions: SessionRegistry): Promise<void> {
+  const ended = [...sessions.entries()]
+  for (const [sessionId, session] of ended) {
+    session.agent.cancel()
+    session.abortController?.abort()
+    sessions.delete(sessionId)
+  }
+  await Promise.all(ended.map(([, session]) => releaseAgent(session.agent)))
+}
+
 /**
  * Translates ACP v1 requests into Strands agent calls. Holds no connection:
  * each handler is given the client of the connection the request arrived on.
