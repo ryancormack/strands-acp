@@ -354,7 +354,7 @@ not work behind API Gateway + Lambda. WebSocket is not exposed yet.
 Creates an ACP stdio server bridging a Strands Agent to the Agent Client Protocol over stdin/stdout (newline-delimited JSON-RPC).
 
 - **config** `((sessionId: string) => Agent) | AcpBridgeConfig` - Either a simple factory function or a full configuration object.
-- **Returns** `AgentConnection`. When it closes (stdin ends or `close()` is called), its sessions end and their agents are shut down. Sessions in a `config.sessions` registry stay in place.
+- **Returns** the routed connection, whose `closed` resolves when stdin ends. Its sessions then end and their agents are shut down. v1 sessions in a `config.sessions` registry stay in place; v2 sessions always end, since the server keeps them in a registry of its own.
 
 ### `createHttpHandler(config, options)`
 
