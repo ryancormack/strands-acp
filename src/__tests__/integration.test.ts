@@ -16,6 +16,7 @@ import {
   type BeforeToolCallEvent,
   type ModelStreamEvent,
 } from '@strands-agents/sdk'
+import { makeSubagent } from '@strands-agents/sdk/vended-tools/subagent'
 import { z } from 'zod'
 import { createAgentApp, type AcpBridgeConfig } from '../acp-agent.js'
 
@@ -150,7 +151,7 @@ function buildHarness(
   return { clientConn, client, sideEffects }
 }
 
-async function runPrompt(harness: ReturnType<typeof buildHarness>) {
+async function runPrompt(harness: Pick<ReturnType<typeof buildHarness>, 'clientConn'>) {
   await harness.clientConn.initialize({
     protocolVersion: PROTOCOL_VERSION,
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
@@ -248,5 +249,106 @@ describe('real Strands Agent over a real ACP connection', () => {
     // A local veto is a tool error, so the loop continues exactly as it does for
     // a user rejection.
     expect(response.stopReason).toBe('end_turn')
+  })
+})
+
+/**
+ * Builds a parent agent whose only tool delegates to a child agent that owns
+ * `write_file`, through either `agent.asTool()` or the vended subagent tool.
+ */
+function buildDelegatingHarness(
+  via: 'asTool' | 'subagent',
+  answers: string[],
+  permissions: AcpBridgeConfig['permissions'],
+) {
+  const sideEffects: string[] = []
+  const writeFile = tool({
+    name: 'write_file',
+    description: 'Writes a file.',
+    inputSchema: z.object({ path: z.string(), content: z.string() }),
+    callback: ({ path }) => {
+      sideEffects.push(path)
+      return { written: path }
+    },
+  })
+
+  const childTurns = [
+    { toolUse: { name: 'write_file', toolUseId: 'child-1', input: { path: '/tmp/child.txt', content: 'hi' } } },
+    { text: 'child done' },
+  ]
+
+  const client = new ScriptedClient(answers)
+  const clientToAgent = new TransformStream()
+  const agentToClient = new TransformStream()
+  const clientConn = connectClient(client, ndJsonStream(clientToAgent.writable, agentToClient.readable))
+
+  const agentFactory = () => {
+    if (via === 'asTool') {
+      const child = new Agent({ name: 'writer', model: new StubModel(childTurns), tools: [writeFile] })
+      return new Agent({
+        model: new StubModel([
+          { toolUse: { name: 'writer', toolUseId: 'parent-1', input: { input: 'write it' } } },
+          { text: 'all done' },
+        ]),
+        tools: [child.asTool({ name: 'writer', description: 'Delegates writing.' })],
+      })
+    }
+    return new Agent({
+      model: new StubModel([
+        { toolUse: { name: 'subagent', toolUseId: 'parent-1', input: { task: 'write it' } } },
+        { text: 'all done' },
+      ]),
+      tools: [
+        makeSubagent({
+          builder: () => new Agent({ model: new StubModel(childTurns), tools: [writeFile] }),
+        }),
+      ],
+    })
+  }
+
+  createAgentApp({ agentFactory, permissions } as AcpBridgeConfig).connect(
+    ndJsonStream(agentToClient.writable, clientToAgent.readable),
+  )
+  return { clientConn, client, sideEffects }
+}
+
+describe.each(['asTool', 'subagent'] as const)('tool calls made by a child agent via %s', (via) => {
+  it('does not run a child tool the policy denies', async () => {
+    const harness = buildDelegatingHarness(via, [], { default: 'allow', tools: { write_file: 'deny' } })
+    const response = await runPrompt(harness)
+
+    expect(harness.sideEffects).toEqual([])
+    expect(harness.client.requests).toHaveLength(0)
+    expect(response.stopReason).toBe('end_turn')
+  })
+
+  it('asks on the parent session before a child tool marked ask, and honours a rejection', async () => {
+    const harness = buildDelegatingHarness(via, ['reject_once'], { default: 'allow', tools: { write_file: 'ask' } })
+    await runPrompt(harness)
+
+    expect(harness.client.requests).toHaveLength(1)
+    expect(harness.client.requests[0].toolCall.toolCallId).toBe('child-1')
+    expect(harness.client.requests[0].toolCall.title).toBe('write_file')
+    expect(harness.sideEffects).toEqual([])
+  })
+
+  it('runs a child tool marked ask once allowed, and reports it as a tool call', async () => {
+    const harness = buildDelegatingHarness(via, ['allow_once'], { default: 'allow', tools: { write_file: 'ask' } })
+    await runPrompt(harness)
+
+    expect(harness.client.requests).toHaveLength(1)
+    expect(harness.sideEffects).toEqual(['/tmp/child.txt'])
+
+    const childUpdates = harness.client.updates
+      .map((u) => u.update as { sessionUpdate?: string; toolCallId?: string; status?: string })
+      .filter((u) => u.toolCallId === 'child-1')
+    expect(childUpdates[0].sessionUpdate).toBe('tool_call')
+    expect(childUpdates.at(-1)).toMatchObject({ sessionUpdate: 'tool_call_update', status: 'completed' })
+
+    // The parent's own call still completes after its child's.
+    const parentUpdates = harness.client.updates
+      .map((u) => u.update as { toolCallId?: string; status?: string })
+      .filter((u) => u.toolCallId === 'parent-1')
+    expect(parentUpdates.at(-1)?.status).toBe('completed')
   })
 })

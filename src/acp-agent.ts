@@ -557,6 +557,8 @@ export class AcpAgent {
    */
   private v1TurnSink(sessionId: string, session: Session, client: Client): TurnSink {
     let currentToolCallId: string | undefined
+    // Calls that are running, keyed by id: a child agent's call opens and closes inside its parent's.
+    const running = new Set<string>()
     const send = (update: acp.SessionUpdate) => client.notify('session/update', { sessionId, update })
 
     return {
@@ -598,6 +600,7 @@ export class AcpAgent {
         }
 
         if (gate.announced) currentToolCallId = toolUse.toolUseId
+        running.add(toolUse.toolUseId)
         const locationField = locations.length > 0 ? { locations } : {}
 
         if (currentToolCallId === toolUse.toolUseId) {
@@ -623,16 +626,17 @@ export class AcpAgent {
         }
         return { allowed: true }
       },
-      toolFinished: async ({ failed, result }) => {
-        if (!currentToolCallId) return
+      toolFinished: async ({ toolUseId, failed, result }) => {
+        // A refused call already reported its failure.
+        if (!running.delete(toolUseId)) return
         const content = mapToolResultContent(result as Parameters<typeof mapToolResultContent>[0])
         await send({
           sessionUpdate: 'tool_call_update',
-          toolCallId: currentToolCallId,
+          toolCallId: toolUseId,
           status: failed ? 'failed' : 'completed',
           ...(content.length > 0 ? { content } : {}),
         })
-        currentToolCallId = undefined
+        if (currentToolCallId === toolUseId) currentToolCallId = undefined
       },
     }
   }
