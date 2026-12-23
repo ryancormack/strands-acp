@@ -6,7 +6,7 @@ import {
   createNodeHttpHandler,
   type NodeHttpHandlerOptions,
 } from '@agentclientprotocol/sdk/experimental/node'
-import type { AcpBridgeConfig, Principal } from './acp-agent.js'
+import { releaseAgent, type AcpBridgeConfig, type Principal } from './acp-agent.js'
 import { createProtocolRouter } from './acp-agent-v2.js'
 import { SessionRegistry } from './session-registry.js'
 
@@ -28,7 +28,11 @@ export interface AcpHttpHandler {
   fetch(request: Request): Promise<Response>
   /** Handler for `node:http` / `node:http2` compat servers. */
   node(req: IncomingMessage, res: ServerResponse): void
-  /** Closes every open ACP connection. Sessions stay in the registry. */
+  /**
+   * Closes every open ACP connection. Sessions in a registry passed as
+   * `config.sessions` stay there; v1 sessions otherwise, and v2 sessions
+   * always, end and their agents are shut down.
+   */
   close(): Promise<void>
 }
 
@@ -131,10 +135,10 @@ export function createHttpHandler(
   }
   const { authenticate, maxRequestBodyBytes, ...limits } = options
 
+  const ownsSessions = typeof config === 'function' || !config.sessions
+  const sessions = (typeof config === 'function' ? undefined : config.sessions) ?? new SessionRegistry()
   const bridge: AcpBridgeConfig =
-    typeof config === 'function'
-      ? { agentFactory: (sessionId) => config(sessionId), sessions: new SessionRegistry() }
-      : { ...config, sessions: config.sessions ?? new SessionRegistry() }
+    typeof config === 'function' ? { agentFactory: (sessionId) => config(sessionId), sessions } : { ...config, sessions }
 
   const v2Sessions = new SessionRegistry()
   const router = new PrincipalRouter(authenticate, limits, (principal) =>
@@ -145,6 +149,17 @@ export function createHttpHandler(
   return {
     fetch: (request) => router.handleRequest(request),
     node,
-    close: () => router.close(),
+    close: async () => {
+      await router.close()
+      // The v2 registry is always the handler's own.
+      const registries = ownsSessions ? [sessions, v2Sessions] : [v2Sessions]
+      const ended = registries.flatMap((registry) => [...registry.entries()].map(([id, session]) => ({ registry, id, session })))
+      for (const { registry, id, session } of ended) {
+        session.agent.cancel()
+        session.abortController?.abort()
+        registry.delete(id)
+      }
+      await Promise.all(ended.map(({ session }) => releaseAgent(session.agent)))
+    },
   }
 }

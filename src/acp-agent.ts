@@ -131,6 +131,40 @@ function withoutOwner(info: acp.SessionInfo): acp.SessionInfo {
   return Object.keys(meta).length > 0 ? { ...rest, _meta: meta } : rest
 }
 
+/** The turn each agent is running, shared by every bridge in the process so any connection can wait on it. */
+const runningTurns = new WeakMap<Agent, Promise<unknown>>()
+
+async function shutdownAgent(agent: Agent): Promise<void> {
+  // Strands added shutdown() in 1.30; the peer range still allows older agents.
+  const shutdown = (agent as { shutdown?: () => Promise<void> }).shutdown
+  if (typeof shutdown !== 'function') return
+  try {
+    await shutdown.call(agent)
+  } catch (err) {
+    console.error(`strands-acp: agent shutdown failed: ${String(err)}`)
+  }
+}
+
+/** Records a turn as running on its agent until it settles, so releaseAgent can wait for it. */
+export function trackTurn(agent: Agent, turn: Promise<unknown>): void {
+  const settled = Promise.allSettled([runningTurns.get(agent), turn])
+  runningTurns.set(agent, settled)
+  void settled.then(() => {
+    if (runningTurns.get(agent) === settled) runningTurns.delete(agent)
+  })
+}
+
+/**
+ * Releases an agent the bridge no longer holds. An idle agent is shut down
+ * before this resolves; one still running a turn is shut down once the turn
+ * ends, without holding up the caller.
+ */
+export async function releaseAgent(agent: Agent): Promise<void> {
+  const turn = runningTurns.get(agent)
+  if (turn) void turn.then(() => shutdownAgent(agent))
+  else await shutdownAgent(agent)
+}
+
 /**
  * Translates ACP v1 requests into Strands agent calls. Holds no connection:
  * each handler is given the client of the connection the request arrived on.
@@ -252,6 +286,7 @@ export class AcpAgent {
 
     const sessionParams = { cwd: params.cwd, mcpServers: params.mcpServers } as acp.NewSessionRequest
     const agent = this.agentFactory(params.sessionId, sessionParams, this.context)
+    if (live && live.agent !== agent) await releaseAgent(live.agent)
     this.sessions.set(params.sessionId, {
       agent,
       owner,
@@ -451,6 +486,7 @@ export class AcpAgent {
     session.agent.cancel()
     session.abortController?.abort()
     this.sessions.delete(params.sessionId)
+    await releaseAgent(session.agent)
     return {}
   }
 
@@ -509,7 +545,9 @@ export class AcpAgent {
       session.cwd = params.cwd
       session.params = { ...session.params, cwd: params.cwd }
     }
+    const previous = session.agent
     session.agent = this.agentFactory(params.sessionId, session.params, this.context)
+    if (previous !== session.agent) await releaseAgent(previous)
     await this.persistSession(params.sessionId, session)
     return {}
   }
@@ -531,13 +569,10 @@ export class AcpAgent {
     try {
       const input = toStrandsInput(params.prompt)
       const invocationState = { acp: { sessionId: params.sessionId, ...this.context } }
-      result = await runTurn(
-        session.agent,
-        input,
-        signal,
-        this.v1TurnSink(params.sessionId, session, client),
-        invocationState,
-      )
+      const agent = session.agent
+      const turn = runTurn(agent, input, signal, this.v1TurnSink(params.sessionId, session, client), invocationState)
+      trackTurn(agent, turn)
+      result = await turn
     } finally {
       // A newer prompt may have replaced this turn's controller; leave that one alone.
       if (session.abortController === controller) session.abortController = null

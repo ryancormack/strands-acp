@@ -118,6 +118,8 @@ const config: AcpBridgeConfig = {
 }
 ```
 
+On Strands >= 1.30 the bridge calls `agent.shutdown()` when it drops a session's agent (`session/close`, an agent replaced by load or resume, and `close()` on an HTTP handler that owns its registry), after any running turn ends. A factory for the `subagent` tool must also return a fresh agent per call, because Strands shuts the returned agent down after each call.
+
 ### Session listing
 
 `session/list` answers "which sessions can I resume?". The bridge only holds live
@@ -361,7 +363,7 @@ Imported from `@ryancormack/strands-acp/http`. Serves the bridge over ACP Stream
 - **config** - same as `createStdioServer`.
 - **options.authenticate** `(request: Request) => Principal | null | Promise<Principal | null>` - required. Called on every request; `null` answers 401.
 - **options** also takes the SDK's `ConnectionLimits` and `maxRequestBodyBytes`.
-- **Returns** `{ fetch, node, close }`. `close()` ends every open connection and leaves sessions in place.
+- **Returns** `{ fetch, node, close }`. `close()` ends every open connection. Sessions in a `config.sessions` registry stay in place; otherwise they end and their agents are shut down. v2 sessions always end, since the handler keeps them in a registry of its own.
 
 Built on the SDK's `experimental/server`, which may change in a minor SDK release.
 
