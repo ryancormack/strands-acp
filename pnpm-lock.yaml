@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@agentclientprotocol/sdk':
-        specifier: 2.16.0
-        version: 2.16.0(zod@4.6.5)
+        specifier: 2.16.1
+        version: 2.16.1(zod@4.6.5)
     devDependencies:
       '@strands-agents/sdk':
         specifier: ^1.30.0
@@ -30,8 +30,8 @@ importers:
 
 packages:
 
-  '@agentclientprotocol/sdk@2.16.0':
-    resolution: {integrity: sha512-5OZ8Q5YBQDMjaPyn1K6L1VjnJpPMG8x3szl1a66mKMY3a70mKdyOGoyrwZO3pguxkuM6rvIhRuX+Qr91/lF+gA==}
+  '@agentclientprotocol/sdk@2.16.1':
+    resolution: {integrity: sha512-3+rJtBJ5DIKW6pqMV1Ny1rLi3SNlnOrvOZleS5TzFHpj/kvzqhrqIjW6duuroxxy0Wluiykw6uOM487Qda78QA==}
     peerDependencies:
       '@modelcontextprotocol/server': ^2.4.0
       zod: ^3.25.76 || ^4.0.0
@@ -1071,7 +1071,7 @@ packages:
 
 snapshots:
 
-  '@agentclientprotocol/sdk@2.16.0(zod@4.6.5)':
+  '@agentclientprotocol/sdk@2.16.1(zod@4.6.5)':
     dependencies:
       zod: 4.6.5
 
