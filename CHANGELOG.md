@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.5.0](https://github.com/ryancormack/strands-acp/compare/v0.4.0...v0.5.0) (2026-12-30)
+
+
+### Features
+
+* shut down agents when a stdio connection closes ([#52](https://github.com/ryancormack/strands-acp/issues/52)) ([ecb6cc0](https://github.com/ryancormack/strands-acp/commit/ecb6cc084e751a6323e1008e282df3e2e4b22f39))
+* shut down agents when their session ends ([#50](https://github.com/ryancormack/strands-acp/issues/50)) ([c1534e4](https://github.com/ryancormack/strands-acp/commit/c1534e4640dfe38dffae4c0ffd53448dfeaba093))
+
+
+### Bug Fixes
+
+* **deps:** ACP SDK 2.16.0 ([#44](https://github.com/ryancormack/strands-acp/issues/44)) ([f48cc25](https://github.com/ryancormack/strands-acp/commit/f48cc2526e8b28152bbedc7baeb9c4aa997a432b))
+* **deps:** ACP SDK 2.16.1 ([#54](https://github.com/ryancormack/strands-acp/issues/54)) ([c7da78d](https://github.com/ryancormack/strands-acp/commit/c7da78d2695b8fabe920fbb9d6102d9460509bcd))
+* **deps:** upgrade @agentclientprotocol/sdk to ^2.15.0 and test against @strands-agents/sdk 1.28 ([#34](https://github.com/ryancormack/strands-acp/issues/34)) ([a16b234](https://github.com/ryancormack/strands-acp/commit/a16b2342f6d9cfa0a71b493f08e58a2458bd353d))
+* drop a caller's HTTP server once its last connection closes ([#39](https://github.com/ryancormack/strands-acp/issues/39)) ([c759594](https://github.com/ryancormack/strands-acp/commit/c759594a17be62c2afa0a57704f9338916c48204))
+* fail closed on the ACP authenticate method ([#37](https://github.com/ryancormack/strands-acp/issues/37)) ([93db57d](https://github.com/ryancormack/strands-acp/commit/93db57d3f60f6d3f1a9f1a23ecb14f749250e235))
+* gate tool calls made by child agents with the permission policy ([#46](https://github.com/ryancormack/strands-acp/issues/46)) ([14b65bb](https://github.com/ryancormack/strands-acp/commit/14b65bb143c4b3ac23c09c8076a6e448f3a713e5))
+* keep a session's last-used time when it is loaded ([#38](https://github.com/ryancormack/strands-acp/issues/38)) ([feac1bb](https://github.com/ryancormack/strands-acp/commit/feac1bb7297f9043e4ef719bc7b46dfb70b641ae))
+* release a turn's abort controller when the turn is aborted ([#41](https://github.com/ryancormack/strands-acp/issues/41)) ([7274d36](https://github.com/ryancormack/strands-acp/commit/7274d361a5fb6d49c5952633ff3c4c51917d5991))
+* send the Strands tool name as the ACP tool call name ([#40](https://github.com/ryancormack/strands-acp/issues/40)) ([88eb85b](https://github.com/ryancormack/strands-acp/commit/88eb85b659585a5bdb8b9e9e5f4f10528661bb6f))
+* show JSON tool results to the client ([#48](https://github.com/ryancormack/strands-acp/issues/48)) ([731f690](https://github.com/ryancormack/strands-acp/commit/731f6903ab24bf9f77f34297d885d9a3a03ddaea))
+
 ## [0.4.0](https://github.com/ryancormack/strands-acp/compare/v0.3.0...v0.4.0) (2026-11-08)
 
 
